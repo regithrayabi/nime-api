@@ -10,32 +10,26 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Book {
-  id        Int      @id @default(autoincrement())
-  isbn      String   @unique
-  title     String
-  author    String
-  stock     Int      @default(1)
-  loans     Loan[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+model Genre {
+  id     Int     @id @default(autoincrement())
+  name   String  @unique
+  animes Anime[]
 }
 
-model Member {
-  id    Int    @id @default(autoincrement())
-  name  String
-  email String @unique
-  loans Loan[]
+model Studio {
+  id     Int     @id @default(autoincrement())
+  name   String
+  animes Anime[]
 }
 
-model Loan {
-  id         Int       @id @default(autoincrement())
-  book       Book      @relation(fields: [bookId], references: [id])
-  bookId     Int
-  member     Member    @relation(fields: [memberId], references: [id])
-  memberId   Int
-  borrowedAt DateTime  @default(now())
-  returnedAt DateTime?
-
-  @@index([memberId])
+model Anime {
+  id       Int     @id @default(autoincrement())
+  title    String
+  episodes Int
+  status   String  @default("planned")
+  rating   Float?
+  genreId  Int
+  studioId Int
+  genre    Genre   @relation(fields: [genreId], references: [id])
+  studio   Studio  @relation(fields: [studioId], references: [id])
 }
