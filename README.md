@@ -1,393 +1,265 @@
-# NusaPerpus API
+# NimeNime API
 
-REST API sederhana untuk sistem perpustakaan (pengelolaan buku, anggota, dan peminjaman), dibuat dengan **Express.js**, **Prisma ORM (v6)**, dan database **SQLite**.
+REST API untuk mengelola daftar anime, dibuat dengan **Express** dan **Prisma ORM** (database **SQLite**).
 
-|             |                   |
-| ----------- | ----------------- |
-| Nama        | _isi nama kamu_   |
-| NIM         | _isi NIM kamu_    |
-| Mata kuliah | _isi mata kuliah_ |
-| Dosen       | _isi nama dosen_  |
-
-## Daftar Isi
-
-1. [Deskripsi](#deskripsi)
-2. [Teknologi](#teknologi)
-3. [Struktur Folder](#struktur-folder)
-4. [Skema Database](#skema-database)
-5. [Instalasi dan Menjalankan](#instalasi-dan-menjalankan)
-6. [Dokumentasi Endpoint](#dokumentasi-endpoint)
-7. [Kode Status dan Format Error](#kode-status-dan-format-error)
-8. [Cara Testing](#cara-testing)
-9. [Perintah Prisma](#perintah-prisma)
-10. [Troubleshooting](#troubleshooting)
-11. [Catatan Pengembangan](#catatan-pengembangan)
-12. [Rencana Pengembangan](#rencana-pengembangan)
-
-## Deskripsi
-
-NusaPerpus API menyediakan backend untuk perpustakaan kampus. Data disimpan di database SQLite yang berada di folder `storage/`, dan diakses melalui Prisma ORM sehingga kode tidak perlu menulis SQL secara manual.
-
-**Fitur yang sudah tersedia:**
-
-- Melihat daftar buku
-- Menambah buku baru
-- Penanganan ISBN duplikat (respons `409`)
-- Database SQLite yang tersimpan permanen di `storage/dev.db`
+Terdapat 3 resource yang saling berelasi: **Genre**, **Studio**, dan **Anime**. Setiap resource mendukung operasi `GET`, `POST`, `PUT`, dan `DELETE`.
 
 ## Teknologi
 
-| Teknologi  | Versi                 | Fungsi                                      |
-| ---------- | --------------------- | ------------------------------------------- |
-| Node.js    | 18.18 atau lebih baru | Runtime JavaScript (ES Modules)             |
-| Express.js | 5.x                   | Web framework untuk membuat API             |
-| Prisma ORM | 6.x                   | ORM, schema, dan migration                  |
-| SQLite     | -                     | Database berbasis file                      |
-| Zod        | -                     | Validasi input (terpasang, rencana dipakai) |
-| Nodemon    | -                     | Auto-restart server saat development        |
+- Node.js (disarankan v20.6 atau lebih baru)
+- Express
+- Prisma ORM
+- SQLite
+- Nodemon (development)
 
-## Struktur Folder
+## Struktur Proyek
 
 ```
-nusaperpus-api/
+nimenime-api/
 ├── prisma/
-│   ├── schema.prisma        # definisi model (Book, Member, Loan)
-│   └── migrations/          # riwayat migration (di-commit ke Git)
+│   ├── schema.prisma     # definisi model dan relasi
+│   └── seed.js           # data dummy
 ├── src/
 │   ├── lib/
-│   │   └── prisma.js        # satu PrismaClient untuk seluruh aplikasi
-│   └── app.js               # Express app, route, dan server
-├── storage/
-│   ├── .gitkeep             # agar folder ikut ter-commit
-│   └── dev.db               # file database SQLite (tidak di-commit)
-├── .env                     # konfigurasi lokal (tidak di-commit)
-├── .env.example             # contoh konfigurasi
-├── .gitignore
-├── prisma.config.ts         # konfigurasi Prisma
+│   │   ├── prisma.js     # instance Prisma Client
+│   │   └── crud.js       # pabrik router CRUD (menghindari kode berulang)
+│   └── app.js            # entry point: middleware dan routes
+├── storage/              # lokasi file database SQLite
+├── prisma.config.ts
 ├── package.json
 └── README.md
 ```
 
-**Mengapa database di `storage/`?** File database dipisahkan dari kode (`src/`) dan dari definisi schema (`prisma/`), sehingga mudah diabaikan oleh Git, di-backup, atau dipindahkan.
+## Cara Menjalankan
 
-## Skema Database
-
-### Diagram relasi
-
-```mermaid
-erDiagram
-    Book ||--o{ Loan : "dipinjam dalam"
-    Member ||--o{ Loan : "melakukan"
-
-    Book {
-        int id PK
-        string isbn UK
-        string title
-        string author
-        int stock
-        datetime createdAt
-        datetime updatedAt
-    }
-    Member {
-        int id PK
-        string name
-        string email UK
-    }
-    Loan {
-        int id PK
-        int bookId FK
-        int memberId FK
-        datetime borrowedAt
-        datetime returnedAt
-    }
-```
-
-### Model `Book`
-
-| Kolom       | Tipe     | Keterangan                        |
-| ----------- | -------- | --------------------------------- |
-| `id`        | Int      | Primary key, auto increment       |
-| `isbn`      | String   | Unik, tidak boleh sama antar buku |
-| `title`     | String   | Judul buku                        |
-| `author`    | String   | Nama penulis                      |
-| `stock`     | Int      | Jumlah stok, default `1`          |
-| `createdAt` | DateTime | Diisi otomatis saat dibuat        |
-| `updatedAt` | DateTime | Diperbarui otomatis setiap update |
-
-### Model `Member`
-
-| Kolom   | Tipe   | Keterangan                  |
-| ------- | ------ | --------------------------- |
-| `id`    | Int    | Primary key, auto increment |
-| `name`  | String | Nama anggota                |
-| `email` | String | Unik                        |
-
-### Model `Loan`
-
-| Kolom        | Tipe      | Keterangan                                     |
-| ------------ | --------- | ---------------------------------------------- |
-| `id`         | Int       | Primary key, auto increment                    |
-| `bookId`     | Int       | Foreign key ke `Book`                          |
-| `memberId`   | Int       | Foreign key ke `Member`                        |
-| `borrowedAt` | DateTime  | Waktu pinjam, default waktu sekarang           |
-| `returnedAt` | DateTime? | Kosong (`null`) selama buku belum dikembalikan |
-
-Relasi: satu `Book` dan satu `Member` dapat memiliki banyak `Loan` (one-to-many). Tabel `Loan` juga berfungsi sebagai penghubung many-to-many antara buku dan anggota. Kolom `memberId` diberi index karena sering dipakai untuk pencarian.
-
-## Instalasi dan Menjalankan
-
-### Prasyarat
-
-- Node.js 18.18 atau lebih baru (cek dengan `node -v`)
-- npm
-- Git
-
-### 1. Clone dan install dependency
+### 1. Clone dan instal dependensi
 
 ```bash
-git clone <url-repository>
-cd nusaperpus-api
+git clone https://github.com/regithrayabi/NAMA-REPO.git
+cd NAMA-REPO
 npm install
 ```
 
-### 2. Siapkan environment
-
-Salin `.env.example` menjadi `.env`:
+Jika npm memblokir script instalasi `@prisma/engines`, setujui dengan:
 
 ```bash
-# Windows PowerShell
-copy .env.example .env
-
-# macOS / Linux
-cp .env.example .env
+npm install-scripts approve @prisma/engines
+npm install
 ```
 
-Isi `.env`:
+### 2. Buat file `.env`
 
-```env
-DATABASE_URL="file:../storage/dev.db"
+Buat file `.env` di root proyek:
+
+```
+DATABASE_URL="file:./storage/dev.db"
 ```
 
-Path SQLite dihitung relatif terhadap lokasi `schema.prisma` (folder `prisma/`), sehingga `../storage/dev.db` mengarah ke `storage/dev.db` di root project.
-
-### 3. Pastikan folder `storage` ada
-
-Folder ini sudah disertakan lewat `storage/.gitkeep`. Jika belum ada:
+Pastikan folder `storage` sudah ada:
 
 ```bash
 mkdir storage
 ```
 
-Prisma bisa membuat file `dev.db`, tetapi tidak membuatkan foldernya.
-
-### 4. Buat tabel di database
+### 3. Migrasi database
 
 ```bash
-npx prisma migrate deploy
+npx prisma generate
+npx prisma migrate dev --name init
 ```
 
-Perintah ini menerapkan semua migration di `prisma/migrations` ke `storage/dev.db`. Untuk development setelah mengubah `schema.prisma`, gunakan `npx prisma migrate dev --name nama_perubahan`.
+### 4. Isi data dummy (opsional)
+
+```bash
+npm run seed
+```
+
+Seed akan menghapus semua data lama, lalu mengisi 6 genre, 5 studio, dan 12 anime.
 
 ### 5. Jalankan server
 
 ```bash
-npx nodemon src/app.js
+npm run dev      # development (nodemon)
+npm start        # production
 ```
 
-Server berjalan di `http://localhost:3000`. Jika ingin memakai `npm run dev`, tambahkan di `package.json`:
+Server berjalan di `http://localhost:3333`.
+
+## Model Data
+
+| Model      | Field                                                                | Keterangan                                    |
+| ---------- | -------------------------------------------------------------------- | --------------------------------------------- |
+| **Genre**  | `id`, `name`                                                         | `name` unik                                   |
+| **Studio** | `id`, `name`                                                         |                                               |
+| **Anime**  | `id`, `title`, `episodes`, `status`, `rating`, `genreId`, `studioId` | `status` default `planned`, `rating` opsional |
+
+Relasi: satu Genre dan satu Studio dapat memiliki banyak Anime (one-to-many).
+
+Nilai `status` yang disarankan: `planned`, `watching`, `completed`.
+
+## Daftar Endpoint
+
+| Method | Endpoint       | Fungsi           |
+| ------ | -------------- | ---------------- |
+| GET    | `/`            | Cek API berjalan |
+| GET    | `/genres`      | Daftar genre     |
+| GET    | `/genres/:id`  | Detail genre     |
+| POST   | `/genres`      | Tambah genre     |
+| PUT    | `/genres/:id`  | Ubah genre       |
+| DELETE | `/genres/:id`  | Hapus genre      |
+| GET    | `/studios`     | Daftar studio    |
+| GET    | `/studios/:id` | Detail studio    |
+| POST   | `/studios`     | Tambah studio    |
+| PUT    | `/studios/:id` | Ubah studio      |
+| DELETE | `/studios/:id` | Hapus studio     |
+| GET    | `/animes`      | Daftar anime     |
+| GET    | `/animes/:id`  | Detail anime     |
+| POST   | `/animes`      | Tambah anime     |
+| PUT    | `/animes/:id`  | Ubah anime       |
+| DELETE | `/animes/:id`  | Hapus anime      |
+
+Catatan: buat `Genre` dan `Studio` terlebih dahulu sebelum membuat `Anime`, karena `Anime` membutuhkan `genreId` dan `studioId` yang valid.
+
+## Query Parameter
+
+Berlaku untuk endpoint daftar (`GET /genres`, `/studios`, `/animes`).
+
+| Parameter   | Berlaku di | Contoh              | Fungsi                                                  |
+| ----------- | ---------- | ------------------- | ------------------------------------------------------- |
+| `q`         | semua      | `?q=jujutsu`        | Cari berdasarkan judul (anime) atau nama (genre/studio) |
+| `status`    | animes     | `?status=completed` | Filter berdasarkan status                               |
+| `genreId`   | animes     | `?genreId=1`        | Filter berdasarkan genre                                |
+| `studioId`  | animes     | `?studioId=2`       | Filter berdasarkan studio                               |
+| `minRating` | animes     | `?minRating=8.5`    | Rating minimal                                          |
+| `sortBy`    | semua      | `?sortBy=rating`    | Urutkan berdasarkan field                               |
+| `order`     | semua      | `?order=desc`       | `asc` (default) atau `desc`                             |
+| `page`      | semua      | `?page=2`           | Halaman (default 1)                                     |
+| `limit`     | semua      | `?limit=5`          | Jumlah data per halaman (default 10, maks 100)          |
+
+Field `sortBy` yang didukung: untuk animes `id`, `title`, `rating`, `episodes`; untuk genres dan studios `id`, `name`.
+
+Parameter dapat digabung:
+
+```
+GET /animes?status=completed&minRating=8&sortBy=rating&order=desc&page=1&limit=5
+```
+
+## Contoh Request dan Response
+
+### Tambah genre
+
+`POST /genres`
 
 ```json
-"scripts": {
-  "dev": "nodemon src/app.js",
-  "start": "node src/app.js"
-}
+{ "name": "Mecha" }
 ```
 
-Pastikan `package.json` juga memiliki `"type": "module"` karena project memakai sintaks `import`.
-
-## Dokumentasi Endpoint
-
-Base URL: `http://localhost:3000`. Semua request dan response berformat JSON. Untuk request `POST`, kirim header `Content-Type: application/json`.
-
-### Ringkasan
-
-| Method | Path     | Deskripsi         | Sukses | Error                             |
-| ------ | -------- | ----------------- | ------ | --------------------------------- |
-| GET    | `/`      | Cek API berjalan  | `200`  | -                                 |
-| GET    | `/books` | Daftar semua buku | `200`  | -                                 |
-| POST   | `/books` | Tambah buku baru  | `201`  | `409` ISBN sudah terdaftar, `500` |
-
-### GET /
-
-Memastikan server hidup.
-
-**Respons `200`**
+Response `201`:
 
 ```json
-{ "message": "NusaPerpus API" }
+{ "id": 7, "name": "Mecha", "_count": { "animes": 0 } }
 ```
 
-### GET /books
+### Tambah anime
 
-Mengambil semua buku. Hasilnya array kosong `[]` jika belum ada data.
-
-**Respons `200`**
-
-```json
-[
-  {
-    "id": 1,
-    "isbn": "9786020000001",
-    "title": "Laskar Pelangi",
-    "author": "Andrea Hirata",
-    "stock": 1,
-    "createdAt": "2026-12-14T06:15:00.000Z",
-    "updatedAt": "2026-12-14T06:15:00.000Z"
-  }
-]
-```
-
-### POST /books
-
-Menambah satu buku.
-
-**Body**
-
-| Field    | Tipe    | Wajib | Keterangan                       |
-| -------- | ------- | ----- | -------------------------------- |
-| `isbn`   | string  | Ya    | Harus unik (disarankan 13 digit) |
-| `title`  | string  | Ya    | Judul buku                       |
-| `author` | string  | Ya    | Nama penulis                     |
-| `stock`  | integer | Tidak | Default `1`                      |
-
-**Contoh request**
+`POST /animes`
 
 ```json
 {
-  "isbn": "9786020000001",
-  "title": "Laskar Pelangi",
-  "author": "Andrea Hirata"
+  "title": "Jujutsu Kaisen",
+  "episodes": 24,
+  "status": "completed",
+  "rating": 8.7,
+  "genreId": 1,
+  "studioId": 1
 }
 ```
 
-**Respons `201 Created`**
+Response `201`:
 
 ```json
 {
-  "id": 1,
-  "isbn": "9786020000001",
-  "title": "Laskar Pelangi",
-  "author": "Andrea Hirata",
-  "stock": 1,
-  "createdAt": "2026-12-14T06:15:00.000Z",
-  "updatedAt": "2026-12-14T06:15:00.000Z"
+  "id": 13,
+  "title": "Jujutsu Kaisen",
+  "episodes": 24,
+  "status": "completed",
+  "rating": 8.7,
+  "genreId": 1,
+  "studioId": 1,
+  "genre": { "id": 1, "name": "Action" },
+  "studio": { "id": 1, "name": "MAPPA" }
 }
 ```
 
-**Respons `409 Conflict`** (ISBN sudah ada)
+### Ubah anime
+
+`PUT /animes/13`
 
 ```json
-{ "error": "ISBN sudah terdaftar" }
+{ "status": "watching", "rating": 9.0 }
 ```
 
-## Kode Status dan Format Error
+Response `200`: objek anime yang sudah diperbarui.
 
-Error dikirim dalam bentuk JSON dengan field `error`:
+### Daftar anime (dengan pagination)
+
+`GET /animes?page=1&limit=2`
 
 ```json
-{ "error": "pesan kesalahan" }
+{
+  "data": [{ "id": 3, "title": "Demon Slayer", "...": "..." }],
+  "meta": { "page": 1, "limit": 2, "total": 12, "totalPages": 6 }
+}
 ```
 
-| Status                      | Arti                             | Contoh penyebab                     |
-| --------------------------- | -------------------------------- | ----------------------------------- |
-| `200 OK`                    | Permintaan berhasil              | GET berhasil                        |
-| `201 Created`               | Data baru berhasil dibuat        | POST /books berhasil                |
-| `400 Bad Request`           | Data yang dikirim tidak valid    | Rencana: validasi zod               |
-| `404 Not Found`             | Data atau route tidak ditemukan  | Rencana: buku dengan id tidak ada   |
-| `409 Conflict`              | Bertabrakan dengan data yang ada | ISBN duplikat (kode Prisma `P2002`) |
-| `500 Internal Server Error` | Kesalahan tak terduga di server  | Bug atau database bermasalah        |
+### Hapus anime
 
-Kode error Prisma yang relevan:
+`DELETE /animes/13` menghasilkan status `204` tanpa body.
 
-| Kode    | Arti                                                               | Status HTTP |
-| ------- | ------------------------------------------------------------------ | ----------- |
-| `P2002` | Pelanggaran unique constraint (misal ISBN atau email kembar)       | `409`       |
-| `P2003` | Pelanggaran foreign key (misal menghapus buku yang masih dipinjam) | `409`       |
-| `P2025` | Data yang akan diubah atau dihapus tidak ditemukan                 | `404`       |
+## Penanganan Error
 
-## Cara Testing
+| Status | Kondisi                                 | Contoh                                              |
+| ------ | --------------------------------------- | --------------------------------------------------- |
+| `400`  | Input tidak valid atau relasi tidak ada | `genreId` tidak ditemukan, field wajib kurang       |
+| `404`  | Data tidak ditemukan                    | `GET /animes/999`                                   |
+| `409`  | Data duplikat, atau data masih dipakai  | Nama genre sama, hapus genre yang masih punya anime |
+| `500`  | Error server tak terduga                |                                                     |
 
-Gunakan Thunder Client (ekstensi VS Code), Postman, atau browser.
+Format response error:
 
-### Skenario tes
-
-| No  | Request                                  | Hasil yang diharapkan                          |
-| --- | ---------------------------------------- | ---------------------------------------------- |
-| 1   | `GET /`                                  | `200`, `{"message":"NusaPerpus API"}`          |
-| 2   | `GET /books`                             | `200`, `[]` atau daftar buku                   |
-| 3   | `POST /books` dengan isbn, title, author | `201`, data buku beserta `id`                  |
-| 4   | `GET /books`                             | Buku dari langkah 3 muncul                     |
-| 5   | `POST /books` dengan ISBN yang sama      | `409`, `{"error":"ISBN sudah terdaftar"}`      |
-| 6   | Restart server, lalu `GET /books`        | Data masih ada (tersimpan di `storage/dev.db`) |
-
-### Melihat isi database
-
-```bash
-npx prisma studio
+```json
+{ "error": "Data tidak ditemukan" }
 ```
 
-Buka `http://localhost:5555` untuk melihat dan mengedit data tabel secara visual.
+## Skenario Pengujian
 
-### Tes dari nol (simulasi clone)
+Gunakan Postman atau Thunder Client.
 
-1. Salin project ke folder baru tanpa `node_modules`, `.env`, dan `storage/dev.db`.
-2. Buat `.env` dari `.env.example`.
-3. Jalankan `npm install`, `npx prisma migrate deploy`, lalu `npx nodemon src/app.js`.
-4. Jalankan skenario tes di atas.
+| #   | Request                                              | Hasil yang diharapkan      |
+| --- | ---------------------------------------------------- | -------------------------- |
+| 1   | `GET /animes`                                        | 200, ada `data` dan `meta` |
+| 2   | `GET /animes?q=jujutsu`                              | 200, hasil terfilter       |
+| 3   | `GET /animes?minRating=8.5&sortBy=rating&order=desc` | 200, urut rating tertinggi |
+| 4   | `POST /genres` `{"name":"Mecha"}`                    | 201                        |
+| 5   | `POST /genres` dengan nama yang sama                 | 409                        |
+| 6   | `POST /animes` dengan data valid                     | 201                        |
+| 7   | `PUT /animes/:id` `{"rating": 9.5}`                  | 200                        |
+| 8   | `POST /animes` dengan `genreId: 999`                 | 400                        |
+| 9   | `PUT /animes/999`                                    | 404                        |
+| 10  | `DELETE /genres/:id` yang masih punya anime          | 409                        |
 
-## Perintah Prisma
+## Script npm
 
-| Perintah                               | Kapan dipakai                        | Fungsi                                                          |
-| -------------------------------------- | ------------------------------------ | --------------------------------------------------------------- |
-| `npx prisma migrate dev --name <nama>` | Development, setelah mengubah schema | Membuat file migration, menerapkannya, dan meng-generate client |
-| `npx prisma migrate deploy`            | Setelah clone, atau di production    | Menerapkan migration yang belum dijalankan                      |
-| `npx prisma migrate status`            | Kapan saja                           | Mengecek status migration                                       |
-| `npx prisma migrate reset`             | Development saja                     | Menghapus semua data lalu mengulang semua migration             |
-| `npx prisma generate`                  | Setelah menarik perubahan schema     | Meng-generate ulang Prisma Client                               |
-| `npx prisma studio`                    | Development                          | Membuka GUI database di browser                                 |
+| Script         | Fungsi                         |
+| -------------- | ------------------------------ |
+| `npm run dev`  | Jalankan server dengan nodemon |
+| `npm start`    | Jalankan server                |
+| `npm run seed` | Isi database dengan data dummy |
 
-## Troubleshooting
+## Catatan Desain
 
-| Gejala                                                       | Penyebab                                                                      | Solusi                                                                |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `Cannot find module '...\index.js'` saat menjalankan nodemon | Perintah menyertakan file yang tidak ada, atau `main` di `package.json` salah | Jalankan `npx nodemon src/app.js` dari root project                   |
-| `Cannot use import statement outside a module`               | `package.json` belum memakai ES Modules                                       | Tambahkan `"type": "module"` di `package.json`                        |
-| Browser menampilkan `Cannot GET /`                           | Route `/` belum dibuat                                                        | Normal. Tambahkan `app.get("/")`, atau buka `/books`                  |
-| `P2002 Unique constraint failed on the fields: (isbn)`       | ISBN yang dikirim sudah ada di database                                       | Gunakan ISBN lain                                                     |
-| `unable to open database file`                               | Folder `storage` belum ada atau path `DATABASE_URL` salah                     | Buat folder `storage`, cek `.env`                                     |
-| Muncul `prisma/dev.db` baru, data kosong                     | Path di `DATABASE_URL` tidak sesuai                                           | Hapus file itu, perbaiki path, cek dengan `npx prisma migrate status` |
-| `Environment variable not found: DATABASE_URL`               | File `.env` belum dibuat                                                      | Salin dari `.env.example`                                             |
-| Error 500 berisi HTML dengan path folder                     | Belum ada error handler                                                       | Tangani error dengan try/catch atau error middleware                  |
-| `@prisma/client did not initialize yet`                      | Client belum di-generate                                                      | Jalankan `npx prisma generate`                                        |
+Ketiga resource memiliki pola CRUD yang sama, sehingga logikanya dipusatkan di `src/lib/crud.js` melalui fungsi `crudRouter()`. Setiap resource cukup mendefinisikan konfigurasi (model, field yang boleh diisi, relasi, field pencarian, filter, dan kolom pengurutan). Dengan cara ini tidak ada kode berulang antar resource, dan field yang tidak terdaftar di body request akan diabaikan.
 
-## Catatan Pengembangan
+## Lisensi
 
-- File `storage/dev.db` dan `.env` **tidak** di-commit (lihat `.gitignore`). Folder `prisma/migrations` **harus** di-commit.
-- Jangan mengubah migration yang sudah diterapkan. Buat migration baru untuk setiap perubahan schema.
-- Gunakan satu `PrismaClient` yang dibagikan lewat `src/lib/prisma.js`. Membuat client baru di setiap request akan menghabiskan koneksi.
-- Pesan error mentah dan stack trace tidak boleh dikirim ke client karena membocorkan struktur server.
-- SQLite hanya mengizinkan satu penulis dalam satu waktu. Cocok untuk belajar dan aplikasi kecil; untuk production dengan banyak pengguna, gunakan PostgreSQL atau MySQL.
-- Pencarian `contains` di SQLite tidak membedakan huruf besar dan kecil untuk karakter ASCII. Opsi `mode: 'insensitive'` tidak didukung SQLite dan akan menyebabkan error.
-- Pindah database: ubah `provider` di `schema.prisma` dan `DATABASE_URL`, hapus folder `prisma/migrations`, lalu jalankan `npx prisma migrate dev --name init`.
-
-## Rencana Pengembangan
-
-Bagian ini belum diimplementasikan.
-
-- [ ] **Validasi dengan Zod.** Contoh aturan untuk buku: `isbn` 13 karakter, `title` 1 sampai 200 karakter, `author` wajib, `stock` bilangan bulat minimal 0. Input yang tidak valid dijawab `400` beserta daftar kesalahan.
-- [ ] Error handler terpusat yang memetakan `P2002`, `P2003`, `P2025` ke status HTTP yang tepat
-- [ ] Struktur berlapis: routes → controllers → services
-- [ ] Endpoint buku lengkap: `GET /api/books/:id`, `PATCH /api/books/:id`, `DELETE /api/books/:id`, serta pencarian dan pagination
-- [ ] Resource anggota: `/api/members` dengan lima endpoint
-- [ ] Endpoint peminjaman `POST /api/books/:id/borrow` menggunakan `$transaction` agar pengurangan stok dan pembuatan data pinjaman berhasil bersamaan
-- [ ] Endpoint pengembalian buku (mengisi `returnedAt`)
+Dibuat untuk keperluan tugas "Write Your Own REST API".
